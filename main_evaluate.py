@@ -19,7 +19,6 @@ from dataclasses import dataclass, field
 from enum import Enum
 
 from langchain_core.messages import HumanMessage, AIMessage
-from langchain.tools.render import render_text_description
 
 from src.core.llms import mem, general_llm
 from config import settings
@@ -273,7 +272,7 @@ class ProAgent:
             ref_key = value[1:]
             resolved_value = None
             
-            # 1. Step reference
+            # 1. Step reference ($step_0, $step_1, ...)
             if ref_key.startswith("step_"):
                 try:
                     step_idx = int(ref_key.split("_")[1])
@@ -281,6 +280,12 @@ class ProAgent:
                         resolved_value = local_step_outputs[step_idx]
                 except (ValueError, IndexError):
                     pass
+
+            # 1b. Tool-output function reference: $last_tool_output(tool_name)
+            elif ref_key.startswith("last_tool_output(") and ref_key.endswith(")"):
+                inner_tool = ref_key[len("last_tool_output("):-1].strip()
+                mapped_key = self.tool_output_keys.get(inner_tool, inner_tool)
+                resolved_value = mem_work.get(mapped_key)
             
             # 2. Semantic reference
             if resolved_value is None:
@@ -504,7 +509,7 @@ class ProAgent:
             
         except Exception as e:
             import traceback
-            print(f"鉂?Execution failed: {e}")
+            print(f"❌ Execution failed: {e}")
             traceback.print_exc()
             return ExecutionRecord(
                 tool=tool_name,
@@ -643,7 +648,7 @@ class ProAgent:
                 state.is_user_confirmed = ("yes" in lower) or ("y" == lower.strip())
             else:
                 state.is_user_confirmed = False
-            print(f"馃懁 User confirmation: {state.is_user_confirmed}")
+            print(f"👤 User confirmation: {state.is_user_confirmed}")
 
 
         elif tool_name == "chat_response":
@@ -678,6 +683,10 @@ class ProAgent:
             print(f"❌ Tool {tool_name} has retried {count} times, skipping")
             return True
         return False
+
+    def _increment_tool_attempt(self, state: SessionState, tool_name: str) -> None:
+        """Increment retry counter when a tool fails."""
+        state.tool_attempt_counts[tool_name] = state.tool_attempt_counts.get(tool_name, 0) + 1
     
     # ==================== Termination Conditions ====================
     
@@ -741,7 +750,7 @@ class ProAgent:
             return state.mem_work.get("chat_response", "Hello! How can I assist you?")
 
         elif reason == "chat_completed":
-            chat_output = state.mem_work.get("tool_chat_response", "")
+            chat_output = state.mem_work.get("chat_response") or state.mem_work.get("tool_chat_response", "")
             return chat_output if chat_output else "Hello! How can I assist you?"
 
         elif reason == "code_validated":
@@ -786,6 +795,17 @@ class ProAgent:
         if self.ablation_config.get("no_clarify"):
             user_query += " (Assume all experiment details are clear. Do not ask for clarification.)"
         # ========================================
+
+        prev_non_interactive = settings.NON_INTERACTIVE
+        if self.eval_mode:
+            settings.NON_INTERACTIVE = True
+
+        try:
+            return self._process_query_core(user_query, state)
+        finally:
+            settings.NON_INTERACTIVE = prev_non_interactive
+
+    def _process_query_core(self, user_query: str, state: SessionState) -> str:
         
         # Persist user message
         self._mem_long_persist_async(
@@ -897,7 +917,7 @@ class ProAgent:
                 # Handle execution result
                 if result.status == "failed":
                     print(f"❌ Step {step_idx} failed: {result.summary}")
-                    # self._increment_tool_attempt(state, tool_name)
+                    self._increment_tool_attempt(state, tool_name)
 
 
                     # Special handling: If validation fails, try rolling back
@@ -1000,20 +1020,20 @@ class ProAgent:
         state = self._create_session()
 
         print("\n" + "="*60)
-        print("馃敩 ProAgent - Adaptive Biological Experiment Planning System")
+        print("🔬 BioProAgent - Adaptive Biological Experiment Planning System")
         print("="*60)
         print("Enter your request, or type 'quit' to exit")
         print("Tip: You can enter 'show_state' to view the current state\n")
 
         while True:
             try:
-                user_query = input("馃懁 You: ").strip()
+                user_query = input("👤 You: ").strip()
 
                 if not user_query:
                     continue
 
                 if user_query.lower() in ['quit', 'exit', 'q']:
-                    print("馃憢 Goodbye!")
+                    print("👋 Goodbye!")
                     break
 
                 if user_query.lower() == 'show_state':
@@ -1022,17 +1042,17 @@ class ProAgent:
 
                 if user_query.lower() == 'clear':
                     state = self._create_session()
-                    print("馃攧 Session has been reset")
+                    print("🔄 Session has been reset")
                     continue
 
                 response = self.process_query(user_query, state)
-                print(f"\n馃 ProAgent: {response}\n")
+                print(f"\n🤖 BioProAgent: {response}\n")
 
             except KeyboardInterrupt:
-                print("\n馃憢 Goodbye!")
+                print("\n👋 Goodbye!")
                 break
             except Exception as e:
-                print(f"鉂?Error occurred: {e}")
+                print(f"❌ Error occurred: {e}")
                 import traceback
                 traceback.print_exc()
     

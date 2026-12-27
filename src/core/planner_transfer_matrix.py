@@ -199,17 +199,19 @@ if it is task, only output: [TASK]
                 output = record.output
                 if isinstance(output, dict):
                     is_valid = output.get("is_valid")
-                    if is_valid is True:
+                    if is_valid is True or output.get("status") == "success":
                         s.sigma_phys_pos = True
-                    elif is_valid is False:
+                        s.sigma_phys_neg = False
+                    elif is_valid is False or output.get("status") == "fail":
                         s.sigma_phys_neg = True
-                    elif output.get("status") == "success":
+                        s.sigma_phys_pos = False
+                elif isinstance(output, (tuple, list)):
+                    if output[0] is True:
                         s.sigma_phys_pos = True
-                elif isinstance(output, tuple) or isinstance(output, list):
-                     if output[0] is True:
-                         s.sigma_phys_pos = True
-                     else:
-                         s.sigma_phys_neg = True
+                        s.sigma_phys_neg = False
+                    else:
+                        s.sigma_phys_neg = True
+                        s.sigma_phys_pos = False
                 break
         
         # B. Check data snapshot
@@ -217,8 +219,10 @@ if it is task, only output: [TASK]
         if isinstance(code_val, dict):
             if code_val.get("status") == "fail" or code_val.get("is_valid") is False:
                 s.sigma_phys_neg = True
+                s.sigma_phys_pos = False
             elif code_val.get("status") == "success" or code_val.get("is_valid") is True:
                 s.sigma_phys_pos = True
+                s.sigma_phys_neg = False
 
         # 4. User Intent Signals
         for record in reversed(history):
@@ -272,21 +276,24 @@ if it is task, only output: [TASK]
 
         # Priority matrix (ACL_26 naming, evaluated top-down).
         decision_matrix: List[Tuple[Callable[[ContextSignals], bool], AgentState]] = [
-            # Priority 1: σ_phys- ∧ σ_code -> RECTIFY_CODE
+            # Priority 1: σ_code ∧ σ_phys+ -> SUCCESS (terminal verified state)
+            (lambda s: s.sigma_code and s.sigma_phys_pos, AgentState.SUCCESS),
+            # Priority 2: σ_phys- ∧ σ_code -> RECTIFY_CODE
             (lambda s: s.sigma_phys_neg and s.sigma_code, AgentState.RECTIFY_CODE),
-            # Priority 2: σ_sci- ∧ σ_draft -> RECTIFY_DRAFT
+            # Priority 3: σ_sci- ∧ σ_draft -> RECTIFY_DRAFT
             (lambda s: s.sigma_sci_neg and s.sigma_draft, AgentState.RECTIFY_DRAFT),
-            # Priority 3: ¬σ_draft ∧ σ_know -> DESIGN_DRAFT
+            # Priority 4: ¬σ_draft ∧ ¬σ_ambiguous -> DESIGN_DRAFT
             (lambda s: (not s.sigma_draft) and (not s.sigma_ambiguous), AgentState.DESIGN_DRAFT),
             # Optional confirmation gate for Subset A style draft-only cutoff.
             (
                 lambda s: self.require_confirmation_before_code and s.user_confirmed_no and s.sigma_draft and s.sigma_sci_pos,
                 AgentState.SUCCESS,
             ),
-            # Priority 4 (gated mode): verified draft waits for explicit user confirmation.
+            # Priority 5 (gated mode): verified draft waits for explicit user confirmation.
             (
                 lambda s: (
                     self.require_confirmation_before_code
+                    and (not s.sigma_code)
                     and s.sigma_draft
                     and s.sigma_sci_pos
                     and (not s.user_confirmed_yes)
@@ -294,10 +301,11 @@ if it is task, only output: [TASK]
                 ),
                 AgentState.VERIFY_DRAFT,
             ),
-            # Priority 4: σ_draft ∧ σ_sci+ -> DESIGN_CODE
+            # Priority 5: ¬σ_code ∧ σ_draft ∧ σ_sci+ -> DESIGN_CODE
             (
                 lambda s: (
-                    s.sigma_draft
+                    (not s.sigma_code)
+                    and s.sigma_draft
                     and s.sigma_sci_pos
                     and (
                         (not self.require_confirmation_before_code)
@@ -307,10 +315,8 @@ if it is task, only output: [TASK]
                 ),
                 AgentState.DESIGN_CODE,
             ),
-            # Priority 5: σ_draft ∧ (σ_sci = 0) -> VERIFY_DRAFT
+            # Priority 6: σ_draft ∧ (σ_sci = 0) -> VERIFY_DRAFT
             (lambda s: s.sigma_draft and (not s.sigma_sci_pos) and (not s.sigma_sci_neg), AgentState.VERIFY_DRAFT),
-            # Priority 6: σ_code ∧ σ_phys+ -> SUCCESS
-            (lambda s: s.sigma_code and s.sigma_phys_pos, AgentState.SUCCESS),
             # Priority 7: σ_ambiguous -> CLARIFY_INTENT
             (lambda s: s.sigma_ambiguous, AgentState.CLARIFY_INTENT),
         ]
@@ -580,7 +586,7 @@ if it is task, only output: [TASK]
                     args["protocol"] = "$draft"
                 
                 if not args.get("request"):
-                     args["request"] = "$last_tool_output(reflect_on_protocol)"
+                    args["request"] = f"${self.KS_KEY}"
 
             # =========================================================
             # Rule 3: Validation requires reference to Code Gen or Fix results

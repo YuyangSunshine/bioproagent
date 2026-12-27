@@ -8,6 +8,7 @@ from pathlib import Path
 from langchain_core.tools import tool
 
 # import llm
+from config import settings
 from src.core.llms import (
     fast_llm,
     general_llm,
@@ -88,8 +89,8 @@ def chat_response(query: str, session_id: str) -> str:
     Call this tool to handle small talk and non-task-related conversations
     parameters: query: str, session_id: str
     """
-    prompt = f"""You are ProAgent, a friendly and professional biological experiment planning assistant.
-    The user is currently making small talk or asking a casual question鈥攑lease respond naturally.
+    prompt = f"""You are BioProAgent, a friendly and professional biological experiment planning assistant.
+    The user is currently making small talk or asking a casual question—please respond naturally.
     If the topic can be directed toward experiment-related matters, you may appropriately ask if they need help planning an experiment.
 
     User: {query}
@@ -109,6 +110,9 @@ def ask_user_confirmation(question: str) -> str:
     """
 
     print(f"\n[Interaction Step] ProAgent requests confirmation: {question}")
+    if settings.NON_INTERACTIVE:
+        print("   [Non-Interactive Mode] Auto-confirming: YES")
+        return "User_Confirmed: YES"
     print("   (The Agent is waiting for your input. Please enter 'yes' to continue, or 'no' to skip)")
     
     user_answer = input("   >> Your choice (y/n): ").strip().lower()
@@ -133,8 +137,8 @@ def clarify_experiment_scope(query: str, doc_content: Optional[str] = None) -> s
     prompt = ASK_PROMPT.format(query=query, document=doc_content or "")
     question = fast_llm.invoke(prompt).content
     
-    if question.lower().strip() == "no":
-        print("The experiment information has been fully completed; no further follow-up is required.")
+    if question.lower().strip() == "no" or settings.NON_INTERACTIVE:
+        print("The experiment information is sufficient (or non-interactive mode active); proceeding without follow-up.")
         exp_info = query
     else:
         print(f"AI follow-up question: {question}")

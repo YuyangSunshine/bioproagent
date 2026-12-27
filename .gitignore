@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+build/
+dist/
+.venv/
+.pytest_cache/
+
+# Secrets & local environment files (never commit real API keys!)
+.env
+data/keys.env
+
+# Runtime outputs & logs
+outputs/
+*.tmp

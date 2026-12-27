@@ -63,5 +63,31 @@ class ProAgentV3(ProAgent):
         print("=" * 40 + "\n")
 
 
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="BioProAgent Interactive CLI (ACL 2026 Oral)")
+    parser.add_argument("--query", help="Run a single non-interactive planning query and print the result")
+    parser.add_argument("--no-rag", action="store_true", help="Ablation: disable knowledge retrieval")
+    parser.add_argument("--no-reflect", action="store_true", help="Ablation: disable scientific & physical verification")
+    parser.add_argument("--no-clarify", action="store_true", help="Ablation: disable interactive scope clarification")
+    args = parser.parse_args()
+
+    ablation = {
+        "no_rag": args.no_rag,
+        "no_reflect": args.no_reflect,
+        "no_clarify": args.no_clarify or bool(args.query),
+    }
+    agent = ProAgentV3(eval_mode=bool(args.query))
+    if any(ablation.values()):
+        agent = ProAgent(eval_mode=bool(args.query), ablation_config=ablation)
+
+    if args.query:
+        state = agent._create_session()
+        print(agent.process_query(args.query, state))
+    else:
+        agent.run_session()
+
+
 if __name__ == "__main__":
-    ProAgentV3().run_session()
+    main()

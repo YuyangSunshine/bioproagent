@@ -84,8 +84,6 @@ def build_planner_prompt(
 Output must be a JSON array, each element must contain:
 - "tool_name": tool name (string)
 - "args": argument object
-- "tool_name": tool name (string)
-- "args": argument object
 
 OutputExample:
 ```json
@@ -93,6 +91,7 @@ OutputExample:
   {{"tool_name": "clarify_experiment_scope", "args": {{"query": "User query", "session_id": "{session_id}"}}}},
   {{"tool_name": "retrieve_knowledge", "args": {{"query": "Retrieval content", "session_id": "{session_id}"}}}}
 ]
+```
 
 ### FSM State→Action Mapping
 - CLARIFY_INTENT → [clarify_experiment_scope]
